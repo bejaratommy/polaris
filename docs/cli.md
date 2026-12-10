@@ -56,6 +56,7 @@ webhook
     --resource string                 Audit a specific resource, in the format namespace/kind/version/name, e.g. nginx-ingress/Deployment.apps/v1/default-backend.
     --set-exit-code-below-score int   Set an exit code of 4 when the score is below this threshold (1-100).
     --set-exit-code-on-danger         Set an exit code of 3 when the audit contains danger-level issues.
+    --set-exit-code-on-severity string   Set an exit code of 3 for findings at or above warning or danger, including findings hidden by output filters.
     --severity string                 Severity level used to filter results. Behaves like log levels. 'danger' is the least verbose (warning, danger)
     --skip-ssl-validation             Skip https certificate verification
 
@@ -72,3 +73,19 @@ webhook
 -p, --port int                           Port for the dashboard webserver. (default 9876)
 
 ```
+
+## Audit exit codes
+
+Use `--set-exit-code-on-severity warning` to fail an audit with warning or
+danger findings, or `--set-exit-code-on-severity danger` to fail on danger
+findings alone. The threshold uses findings after exemptions and before output
+filters such as `--severity`.
+
+| Condition | Exit code |
+| --- | --- |
+| The severity threshold is met, including when the score is also below its minimum | 3 |
+| Only the score is below its minimum | 4 |
+| Both `--set-exit-code-on-danger` and `--set-exit-code-on-severity` are supplied, or the severity threshold is invalid | 1 |
+
+The existing `--set-exit-code-on-danger` flag remains available on its own and
+also takes precedence over the minimum score.

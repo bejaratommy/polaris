@@ -33,7 +33,10 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+const exitSeverityFlag = "set-exit-code-on-severity"
+
 var (
+	exitSeverity        string
 	setExitCode         bool
 	onlyShowFailedTests bool
 	minScore            int
@@ -55,6 +58,8 @@ func init() {
 	rootCmd.AddCommand(auditCmd)
 	auditCmd.PersistentFlags().StringVar(&auditPath, "audit-path", "", "If specified, audits one or more YAML files instead of a cluster.")
 	auditCmd.PersistentFlags().BoolVar(&setExitCode, "set-exit-code-on-danger", false, "Set an exit code of 3 when the audit contains danger-level issues.")
+	auditCmd.PersistentFlags().StringVar(&exitSeverity, exitSeverityFlag, "", "Set an exit code of 3 for warning or danger findings at or above this threshold, including findings hidden by output filters.")
+	auditCmd.MarkFlagsMutuallyExclusive("set-exit-code-on-danger", exitSeverityFlag)
 	auditCmd.PersistentFlags().BoolVar(&onlyShowFailedTests, "only-show-failed-tests", false, "If specified, audit output will only show failed tests.")
 	auditCmd.PersistentFlags().IntVar(&minScore, "set-exit-code-below-score", 0, "Set an exit code of 4 when the score is below this threshold (1-100).")
 	auditCmd.PersistentFlags().StringVar(&auditOutputURL, "output-url", "", "Destination URL to send audit results.")
@@ -76,6 +81,12 @@ var auditCmd = &cobra.Command{
 	Use:   "audit",
 	Short: "Runs a one-time audit.",
 	Long:  `Runs a one-time audit.`,
+	Args: func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed(exitSeverityFlag) && exitSeverity != string(cfg.SeverityWarning) && exitSeverity != string(cfg.SeverityDanger) {
+			return fmt.Errorf("--%s must be warning or danger, got %q", exitSeverityFlag, exitSeverity)
+		}
+		return nil
+	},
 	Run: func(cmd *cobra.Command, args []string) {
 		if displayName != "" {
 			config.DisplayName = displayName
@@ -122,10 +133,20 @@ var auditCmd = &cobra.Command{
 			os.Exit(1)
 		}
 
+		summary := auditData.GetSummary()
 		outputAudit(auditData, auditOutputFile, auditOutputURL, auditOutputFormat, useColor, onlyShowFailedTests, severityLevel)
 
-		summary := auditData.GetSummary()
 		score := summary.GetScore()
+		if exitSeverity != "" {
+			findings := summary.Dangers
+			if exitSeverity == string(cfg.SeverityWarning) {
+				findings += summary.Warnings
+			}
+			if findings > 0 {
+				logrus.Infof("%d findings at or above the %s severity threshold", findings, exitSeverity)
+				os.Exit(3)
+			}
+		}
 		if setExitCode && summary.Dangers > 0 {
 			logrus.Infof("%d danger items found in audit", summary.Dangers)
 			os.Exit(3)
